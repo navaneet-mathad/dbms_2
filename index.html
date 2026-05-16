@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>MySQL Manager</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI',sans-serif;background:#f1f5f9;color:#1e293b;display:flex;height:100vh;overflow:hidden}
+
+/* Sidebar */
+.sidebar{width:220px;background:#ffffff;border-right:1px solid #e2e8f0;display:flex;flex-direction:column;flex-shrink:0}
+.logo{padding:18px 16px;border-bottom:1px solid #e2e8f0}
+.logo h1{font-size:15px;font-weight:700;color:#2563eb}
+.logo p{font-size:11px;color:#94a3b8;margin-top:2px}
+.section-label{font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:1px;padding:14px 16px 6px}
+.table-list{flex:1;overflow-y:auto}
+.table-item{display:flex;align-items:center;gap:8px;padding:9px 16px;cursor:pointer;font-size:13px;color:#475569;transition:all 0.15s;border-left:3px solid transparent}
+.table-item:hover{background:#f1f5f9;color:#1e293b}
+.table-item.active{background:#eff6ff;color:#2563eb;border-left-color:#2563eb}
+.table-item span{font-size:14px}
+.no-tables{font-size:12px;color:#94a3b8;padding:16px;text-align:center}
+
+/* Main */
+.main{flex:1;display:flex;flex-direction:column;overflow:hidden}
+
+/* Top bar */
+.topbar{background:#ffffff;border-bottom:1px solid #e2e8f0;padding:12px 16px}
+.conn-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.conn-row input{padding:7px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;color:#1e293b;font-size:13px;outline:none;width:130px;transition:border 0.2s}
+.conn-row input:focus{border-color:#2563eb}
+.conn-row input[placeholder="Password"]{width:110px}
+.conn-row input[placeholder="Database"]{width:140px}
+.btn{padding:7px 16px;border:none;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;transition:opacity 0.2s}
+.btn:hover{opacity:0.85}
+.btn-blue{background:#2563eb;color:white}
+.btn-green{background:#059669;color:white}
+.btn-gray{background:#e2e8f0;color:#475569}
+.status{font-size:12px;margin-top:8px;padding:5px 10px;border-radius:5px;display:none}
+.status.success{background:#dcfce7;color:#166534;display:block}
+.status.error{background:#fee2e2;color:#991b1b;display:block}
+
+/* Content */
+.content{flex:1;display:flex;flex-direction:column;overflow:hidden;padding:16px}
+
+/* Query box */
+.query-box{margin-bottom:12px}
+.query-box textarea{width:100%;height:80px;background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;color:#1e293b;font-family:'Consolas',monospace;font-size:13px;padding:10px;resize:none;outline:none;transition:border 0.2s}
+.query-box textarea:focus{border-color:#2563eb}
+.query-actions{display:flex;gap:8px;margin-top:8px;align-items:center}
+.result-info{font-size:12px;color:#64748b;margin-left:auto}
+
+/* Results */
+.results{flex:1;overflow:auto;border:1px solid #e2e8f0;border-radius:8px;background:#ffffff}
+table{width:100%;border-collapse:collapse;font-size:13px}
+thead th{background:#f8fafc;color:#2563eb;font-weight:600;text-align:left;padding:9px 12px;border-bottom:1px solid #e2e8f0;position:sticky;top:0}
+tbody tr:nth-child(odd){background:#ffffff}
+tbody tr:nth-child(even){background:#f8fafc}
+tbody tr:hover{background:#eff6ff}
+tbody td{padding:8px 12px;border-bottom:1px solid #f1f5f9;color:#334155;white-space:nowrap}
+.empty{text-align:center;color:#94a3b8;padding:40px;font-size:13px}
+</style>
+</head>
+<body>
+
+<!-- Sidebar -->
+<div class="sidebar">
+  <div class="logo">
+    <h1>⬡ MySQL Manager</h1>
+    <p>Database Explorer</p>
+  </div>
+  <div class="section-label">Tables</div>
+  <div class="table-list" id="table-list">
+    <div class="no-tables">Connect to see tables</div>
+  </div>
+</div>
+
+<!-- Main -->
+<div class="main">
+  <div class="topbar">
+    <div class="conn-row">
+      <input id="host"     placeholder="Host"     value="localhost"/>
+      <input id="user"     placeholder="User"     value="root"/>
+      <input id="password" placeholder="Password" type="password"/>
+      <input id="database" placeholder="Database"/>
+      <button class="btn btn-blue" onclick="connectDB()">Connect</button>
+    </div>
+    <div class="status" id="status"></div>
+  </div>
+
+  <div class="content">
+    <div class="query-box">
+      <textarea id="query" placeholder="SELECT * FROM table_name;  — or click a table on the left"></textarea>
+      <div class="query-actions">
+        <button class="btn btn-green" onclick="runQuery()">▶ Run Query</button>
+        <button class="btn btn-gray"  onclick="clearQuery()">✕ Clear</button>
+        <span class="result-info" id="result-info"></span>
+      </div>
+    </div>
+    <div class="results">
+      <div class="empty" id="empty-msg">Connect to a database and select a table or run a query.</div>
+      <table id="result-table" style="display:none">
+        <thead id="thead"></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = 'http://localhost:5000';
+let connInfo = null;
+
+function getConn() {
+  return {
+    host:     document.getElementById('host').value.trim(),
+    user:     document.getElementById('user').value.trim(),
+    password: document.getElementById('password').value,
+    database: document.getElementById('database').value.trim()
+  };
+}
+
+function setStatus(msg, type) {
+  const s = document.getElementById('status');
+  s.textContent = msg; s.className = 'status ' + type;
+}
+
+async function connectDB() {
+  const info = getConn();
+  if (!info.host || !info.user || !info.database) { setStatus('❌ Fill in Host, User and Database.', 'error'); return; }
+  setStatus('Connecting...', 'success');
+  try {
+    const res  = await fetch(`${API}/connect`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(info) });
+    const data = await res.json();
+    if (data.success) {
+      connInfo = info;
+      setStatus(`✅ Connected to "${info.database}" — ${data.tables.length} table(s) found`, 'success');
+      buildSidebar(data.tables);
+    } else {
+      setStatus('❌ ' + data.message, 'error');
+    }
+  } catch(e) {
+    setStatus('❌ Cannot reach backend. Is app.py running?', 'error');
+  }
+}
+
+function buildSidebar(tables) {
+  const list = document.getElementById('table-list');
+  if (!tables.length) { list.innerHTML = '<div class="no-tables">No tables found</div>'; return; }
+  list.innerHTML = tables.map(t =>
+    `<div class="table-item" onclick="loadTable('${t}', this)"><span>📋</span>${t}</div>`
+  ).join('');
+}
+
+async function loadTable(name, el) {
+  document.querySelectorAll('.table-item').forEach(i => i.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('query').value = `SELECT * FROM \`${name}\`;`;
+  const res  = await fetch(`${API}/table`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...connInfo, table: name}) });
+  const data = await res.json();
+  if (data.success) showTable(data.columns, data.rows);
+  else document.getElementById('result-info').textContent = '❌ ' + data.message;
+}
+
+async function runQuery() {
+  if (!connInfo) { setStatus('❌ Not connected.', 'error'); return; }
+  const query = document.getElementById('query').value.trim();
+  if (!query) return;
+  try {
+    const res  = await fetch(`${API}/query`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...connInfo, query}) });
+    const data = await res.json();
+    if (data.success) {
+      if (data.type === 'select') showTable(data.columns, data.rows);
+      else { clearTable(); document.getElementById('result-info').textContent = `✅ ${data.affected} row(s) affected`; }
+    } else {
+      document.getElementById('result-info').textContent = '❌ ' + data.message;
+    }
+  } catch(e) { setStatus('❌ Cannot reach backend.', 'error'); }
+}
+
+function showTable(cols, rows) {
+  document.getElementById('thead').innerHTML = '<tr>' + cols.map(c => `<th>${c}</th>`).join('') + '</tr>';
+  document.getElementById('tbody').innerHTML = rows.length
+    ? rows.map(r => '<tr>' + r.map(c => `<td>${c}</td>`).join('') + '</tr>').join('')
+    : `<tr><td colspan="${cols.length}" class="empty">No rows found.</td></tr>`;
+  document.getElementById('empty-msg').style.display   = 'none';
+  document.getElementById('result-table').style.display = 'table';
+  document.getElementById('result-info').textContent   = `${rows.length} row(s)`;
+}
+
+function clearTable() {
+  document.getElementById('thead').innerHTML = '';
+  document.getElementById('tbody').innerHTML = '';
+  document.getElementById('result-table').style.display = 'none';
+  document.getElementById('empty-msg').style.display    = 'block';
+}
+
+function clearQuery() {
+  document.getElementById('query').value = '';
+  document.getElementById('result-info').textContent = '';
+  clearTable();
+  document.querySelectorAll('.table-item').forEach(i => i.classList.remove('active'));
+}
+
+document.getElementById('query').addEventListener('keydown', e => {
+  if (e.ctrlKey && e.key === 'Enter') runQuery();
+});
+</script>
+</body>
+</html>
